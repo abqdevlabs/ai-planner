@@ -20,6 +20,7 @@ import {
   TableCell,
   WidthType,
 } from "docx";
+import { exportDOCX, exportPDF } from "../utils/exportUtils";
 
 export default function ReportView({ data, setData }: any) {
   const [history, setHistory] = useState<any[]>([]);
@@ -50,196 +51,6 @@ export default function ReportView({ data, setData }: any) {
     return String(content).split("\n").filter(Boolean);
   };
 
-  // const exportPDF = () => {
-  //   const pdf = new jsPDF({ unit: "pt", format: "letter" });
-  //   const sections = [
-  //     { title: "Problem Breakdown", content: formatSectionTexts(data.problemBreakdown) },
-  //     { title: "Stakeholders", content: formatSectionTexts(data.stakeholders) },
-  //     { title: "Solution Approach", content: formatSectionTexts(data.solutionApproach) },
-  //     { title: "Action Plan", content: formatSectionTexts(data.actionPlan) },
-  //   ];
-
-  //   let yPos = 40;
-  //   pdf.setFontSize(22);
-  //   pdf.setFont("helvetica", "bold");
-  //   pdf.text("AI Planning Report", 40, yPos);
-  //   yPos += 30;
-
-  //   sections.forEach((sec) => {
-  //     pdf.setFontSize(16);
-  //     pdf.setFont("helvetica", "bold");
-  //     yPos += 15;
-  //     if (yPos > 700) { pdf.addPage(); yPos = 50; }
-  //     pdf.text(sec.title, 40, yPos);
-  //     yPos += 20;
-
-  //     pdf.setFontSize(11);
-  //     pdf.setFont("helvetica", "normal");
-
-  //     sec.content.forEach((text) => {
-  //       const splitText = pdf.splitTextToSize(`• ${text.trim()}`, 530);
-  //       splitText.forEach((line: string) => {
-  //         if (yPos > 720) { pdf.addPage(); yPos = 50; }
-  //         pdf.text(line, 40, yPos);
-  //         yPos += 16;
-  //       });
-  //     });
-  //     yPos += 10;
-  //   });
-
-  //   if (data.tables) {
-  //     data.tables.forEach((table: any) => {
-  //       pdf.setFontSize(16);
-  //       pdf.setFont("helvetica", "bold");
-  //       if (yPos > 700) { pdf.addPage(); yPos = 50; }
-  //       yPos += 10;
-  //       pdf.text(table.title, 40, yPos);
-  //       yPos += 10;
-
-  //       autoTable(pdf, {
-  //         startY: yPos,
-  //         head: [table.headers],
-  //         body: table.rows,
-  //         theme: 'grid',
-  //         headStyles: { fillColor: [240, 240, 240], textColor: 0 },
-  //         margin: { left: 40, right: 40 },
-  //       });
-  //       yPos = (pdf as any).lastAutoTable.finalY + 20;
-  //     });
-  //   }
-
-  //   if (data.diagram) {
-  //     pdf.setFontSize(16);
-  //     pdf.setFont("helvetica", "bold");
-  //     if (yPos > 700) { pdf.addPage(); yPos = 50; }
-  //     pdf.text("System Diagram (Mermaid Syntax)", 40, yPos);
-  //     yPos += 20;
-
-  //     pdf.setFontSize(10);
-  //     pdf.setFont("courier", "normal");
-  //     const diagramLines = data.diagram.split("\n");
-  //     diagramLines.forEach((line: string) => {
-  //       if (yPos > 720) { pdf.addPage(); yPos = 50; }
-  //       pdf.text(line, 40, yPos);
-  //       yPos += 14;
-  //     });
-  //   }
-
-  //   pdf.save("AI_Plan_Report.pdf");
-  // };
-
-  const exportDOCX = async () => {
-    const sections = [
-      {
-        title: "Problem Breakdown",
-        content: formatSectionTexts(data.problemBreakdown),
-      },
-      { title: "Stakeholders", content: formatSectionTexts(data.stakeholders) },
-      {
-        title: "Solution Approach",
-        content: formatSectionTexts(data.solutionApproach),
-      },
-      { title: "Action Plan", content: formatSectionTexts(data.actionPlan) },
-    ];
-
-    const children: any[] = [
-      new Paragraph({
-        text: "AI Planning Report",
-        heading: HeadingLevel.HEADING_1,
-        spacing: { after: 400 },
-      }),
-    ];
-
-    sections.forEach((sec) => {
-      children.push(
-        new Paragraph({
-          text: sec.title,
-          heading: HeadingLevel.HEADING_2,
-          spacing: { before: 400, after: 200 },
-        }),
-      );
-
-      sec.content.forEach((text) => {
-        children.push(
-          new Paragraph({
-            children: [new TextRun(`• ${text.trim()}`)],
-            spacing: { after: 120 },
-          }),
-        );
-      });
-    });
-
-    if (data.tables) {
-      data.tables.forEach((table: any) => {
-        children.push(
-          new Paragraph({
-            text: table.title,
-            heading: HeadingLevel.HEADING_2,
-            spacing: { before: 400, after: 200 },
-          }),
-        );
-
-        const docxTable = new Table({
-          width: { size: 100, type: WidthType.PERCENTAGE },
-          rows: [
-            new TableRow({
-              children: table.headers.map(
-                (h: string) =>
-                  new TableCell({
-                    children: [
-                      new Paragraph({
-                        children: [new TextRun({ text: h, bold: true })],
-                      }),
-                    ],
-                    shading: { fill: "f0f0f0" },
-                  }),
-              ),
-            }),
-            ...table.rows.map(
-              (row: string[]) =>
-                new TableRow({
-                  children: row.map(
-                    (cell: string) =>
-                      new TableCell({ children: [new Paragraph(cell)] }),
-                  ),
-                }),
-            ),
-          ],
-        });
-        children.push(docxTable);
-      });
-    }
-
-    if (data.diagram) {
-      children.push(
-        new Paragraph({
-          text: "System Diagram (Mermaid Syntax)",
-          heading: HeadingLevel.HEADING_2,
-          spacing: { before: 400, after: 200 },
-        }),
-        new Paragraph({
-          children: data.diagram
-            .split("\n")
-            .map(
-              (line: string) =>
-                new TextRun({ text: line, break: 1, font: "Courier New" }),
-            ),
-        }),
-      );
-    }
-
-    const doc = new Document({
-      sections: [{ children }],
-    });
-
-    const blob = await Packer.toBlob(doc);
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "AI_Plan_Report.docx";
-    link.click();
-  };
-
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
@@ -262,16 +73,16 @@ export default function ReportView({ data, setData }: any) {
             Undo
           </button>
 
-          {/* <button
-            onClick={exportPDF}
+          <button
+            onClick={() => exportPDF(data)}
             className="flex-1 sm:flex-none flex items-center justify-center gap-2 border border-gray-200 hover:bg-gray-50 text-gray-700 px-3 py-1.5 rounded-lg font-medium transition-colors text-sm"
           >
             <FileText className="w-4 h-4" />
             PDF
-          </button> */}
+          </button>
 
           <button
-            onClick={exportDOCX}
+            onClick={() => exportDOCX(data)}
             className="flex-1 sm:flex-none flex items-center justify-center gap-2 border border-gray-200 hover:bg-gray-50 text-gray-700 px-3 py-1.5 rounded-lg font-medium transition-colors text-sm"
           >
             <Download className="w-4 h-4" />

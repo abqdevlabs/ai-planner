@@ -1,19 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-/**
- * exportUtils.ts
- * Production-grade PDF and DOCX export for AI Planning Report
- *
- * Dependencies (add to package.json):
- *   "jspdf": "^2.5.1",
- *   "jspdf-autotable": "^3.8.2",
- *   "docx": "^8.5.0",
- *   "file-saver": "^2.0.5"   (for DOCX blob download)
- *   "@types/file-saver": "^2.0.7"
- */
+// exportUtils.ts
+// All exports are async and fully browser-guarded — safe for Next.js SSR
 
-// ─────────────────────────────────────────────────────────
-// Types
-// ─────────────────────────────────────────────────────────
+import { mermaidToImageBuffer } from "./mermtopng";
 
 export interface ReportTable {
   title: string;
@@ -30,66 +19,53 @@ export interface ReportData {
   diagram?: string;
 }
 
-// ─────────────────────────────────────────────────────────
-// Shared Helpers
-// ─────────────────────────────────────────────────────────
-
-/**
- * Normalise any section (string | string[] | object[]) to a flat string[].
- */
 export function normaliseSectionToLines(
   value: string | string[] | Record<string, unknown>[] | unknown,
 ): string[] {
   if (!value) return [];
-
-  if (typeof value === "string") {
+  if (typeof value === "string")
     return value
       .split(/\n+/)
       .map((l) => l.trim())
       .filter(Boolean);
-  }
-
   if (Array.isArray(value)) {
     return value.flatMap((item) => {
       if (typeof item === "string") return [item.trim()].filter(Boolean);
-      if (typeof item === "object" && item !== null) {
-        // Flatten every value of an object row into labelled lines
+      if (typeof item === "object" && item !== null)
         return Object.entries(item as Record<string, unknown>).map(
           ([k, v]) => `${k}: ${String(v ?? "").trim()}`,
         );
-      }
       return [];
     });
   }
-
   return [String(value)];
 }
 
 // ─────────────────────────────────────────────────────────
-// PDF Export  (jsPDF + jspdf-autotable)
+// PDF Export
 // ─────────────────────────────────────────────────────────
-
 export async function exportPDF(data: ReportData): Promise<void> {
-  // Dynamic import so bundle-splitting keeps the initial chunk light
-  const { default: jsPDF } = await import("jspdf");
-  const { default: autoTable } = await import("jspdf-autotable");
+  if (typeof window === "undefined") return;
 
-  // ── Constants ──────────────────────────────────────────
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import("jspdf"),
+    import("jspdf-autotable"),
+  ]);
+
   const MARGIN = { top: 55, right: 40, bottom: 50, left: 40 };
-  const PAGE_W = 612; // US Letter pt
+  const PAGE_W = 612;
   const PAGE_H = 792;
   const CONTENT_W = PAGE_W - MARGIN.left - MARGIN.right;
 
-  // Palette
   const COLOR = {
-    primary: [30, 64, 175] as [number, number, number], // indigo-700
-    accent: [220, 38, 38] as [number, number, number], // red-600
-    heading: [17, 24, 39] as [number, number, number], // gray-900
-    body: [55, 65, 81] as [number, number, number], // gray-700
-    muted: [107, 114, 128] as [number, number, number], // gray-500
+    primary: [30, 64, 175] as [number, number, number],
+    accent: [220, 38, 38] as [number, number, number],
+    heading: [17, 24, 39] as [number, number, number],
+    body: [55, 65, 81] as [number, number, number],
+    muted: [107, 114, 128] as [number, number, number],
     white: [255, 255, 255] as [number, number, number],
-    border: [209, 213, 219] as [number, number, number], // gray-300
-    rowAlt: [249, 250, 251] as [number, number, number], // gray-50
+    border: [209, 213, 219] as [number, number, number],
+    rowAlt: [249, 250, 251] as [number, number, number],
     headerBg: [30, 64, 175] as [number, number, number],
   };
 
@@ -100,30 +76,10 @@ export async function exportPDF(data: ReportData): Promise<void> {
   });
   let pageNum = 0;
 
-  // ── Utilities ──────────────────────────────────────────
-  const addPage = () => {
-    pdf.addPage();
-    pageNum++;
-    drawPageFrame();
-  };
-
-  const currentY = () => (pdf as any).lastAutoTable?.finalY ?? MARGIN.top;
-
-  const ensureSpace = (needed: number, y: number): number => {
-    if (y + needed > PAGE_H - MARGIN.bottom) {
-      addPage();
-      return MARGIN.top;
-    }
-    return y;
-  };
-
-  // ── Page frame: header bar + footer ───────────────────
+  // ── Page frame ─────────────────────────────────────────
   const drawPageFrame = () => {
-    // Top accent bar
     pdf.setFillColor(...COLOR.primary);
     pdf.rect(0, 0, PAGE_W, 36, "F");
-
-    // Running header text
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(8);
     pdf.setTextColor(...COLOR.white);
@@ -131,8 +87,6 @@ export async function exportPDF(data: ReportData): Promise<void> {
     pdf.text(`Page ${pageNum + 1}`, PAGE_W - MARGIN.right, 22, {
       align: "right",
     });
-
-    // Footer rule
     pdf.setDrawColor(...COLOR.border);
     pdf.setLineWidth(0.5);
     pdf.line(
@@ -141,7 +95,6 @@ export async function exportPDF(data: ReportData): Promise<void> {
       PAGE_W - MARGIN.right,
       PAGE_H - MARGIN.bottom + 8,
     );
-
     pdf.setFontSize(7.5);
     pdf.setTextColor(...COLOR.muted);
     pdf.text(
@@ -161,81 +114,40 @@ export async function exportPDF(data: ReportData): Promise<void> {
     );
   };
 
-  // ── Cover page ────────────────────────────────────────
-  const drawCover = () => {
-    // Full-bleed background
-    pdf.setFillColor(...COLOR.primary);
-    pdf.rect(0, 0, PAGE_W, PAGE_H, "F");
-
-    // Decorative accent stripe
-    pdf.setFillColor(...COLOR.accent);
-    pdf.rect(0, PAGE_H * 0.55, PAGE_W, 8, "F");
-
-    // Report title
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(38);
-    pdf.setTextColor(...COLOR.white);
-    pdf.text("AI PLANNING", PAGE_W / 2, PAGE_H * 0.38, { align: "center" });
-    pdf.text("REPORT", PAGE_W / 2, PAGE_H * 0.38 + 46, { align: "center" });
-
-    // Sub-label
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(12);
-    pdf.setTextColor(199, 210, 254); // indigo-200
-    pdf.text("Interview Assignment Analysis", PAGE_W / 2, PAGE_H * 0.38 + 82, {
-      align: "center",
-    });
-
-    // Date box
-    const dateStr = new Date().toLocaleDateString("en-US", {
-      weekday: "long",
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    });
-    pdf.setFillColor(255, 255, 255, 0.12);
-    pdf.setDrawColor(255, 255, 255, 0.3);
-    pdf.roundedRect(MARGIN.left, PAGE_H * 0.62, CONTENT_W, 44, 4, 4, "FD");
-    pdf.setFontSize(10);
-    pdf.setTextColor(...COLOR.white);
-    pdf.text("Generated on", MARGIN.left + 16, PAGE_H * 0.62 + 16);
-    pdf.setFont("helvetica", "bold");
-    pdf.text(dateStr, MARGIN.left + 16, PAGE_H * 0.62 + 32);
-
-    // Footer watermark
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(8);
-    pdf.setTextColor(165, 180, 252); // indigo-300
-    pdf.text("CONFIDENTIAL", PAGE_W / 2, PAGE_H - 40, { align: "center" });
+  const addPage = () => {
+    pdf.addPage();
     pageNum++;
+    drawPageFrame();
   };
 
-  // ── Section heading ───────────────────────────────────
+  const ensureSpace = (needed: number, y: number): number => {
+    if (y + needed > PAGE_H - MARGIN.bottom) {
+      addPage();
+      return MARGIN.top;
+    }
+    return y;
+  };
+
+  // ── Section heading ────────────────────────────────────
   const drawSectionHeading = (label: string, y: number): number => {
     y = ensureSpace(44, y);
-
     pdf.setFillColor(...COLOR.primary);
     pdf.rect(MARGIN.left, y, 4, 24, "F");
-
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(15);
     pdf.setTextColor(...COLOR.heading);
     pdf.text(label.toUpperCase(), MARGIN.left + 12, y + 16);
-
-    // Underline
     pdf.setDrawColor(...COLOR.border);
     pdf.setLineWidth(0.75);
     pdf.line(MARGIN.left, y + 28, PAGE_W - MARGIN.right, y + 28);
-
     return y + 40;
   };
 
-  // ── Bullet paragraph ──────────────────────────────────
+  // ── Bullet paragraphs ──────────────────────────────────
   const drawBulletLines = (lines: string[], y: number): number => {
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(10.5);
     pdf.setTextColor(...COLOR.body);
-
     for (const line of lines) {
       const wrapped = pdf.splitTextToSize(`• ${line}`, CONTENT_W - 14);
       y = ensureSpace(wrapped.length * 15 + 4, y);
@@ -245,17 +157,14 @@ export async function exportPDF(data: ReportData): Promise<void> {
     return y + 6;
   };
 
-  // ── Table renderer ────────────────────────────────────
+  // ── Generic data table ─────────────────────────────────
   const drawTable = (table: ReportTable, y: number): number => {
     y = ensureSpace(80, y);
-
-    // Table title
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(11);
     pdf.setTextColor(...COLOR.heading);
     pdf.text(table.title, MARGIN.left, y);
     y += 14;
-
     autoTable(pdf, {
       startY: y,
       head: [table.headers],
@@ -282,94 +191,265 @@ export async function exportPDF(data: ReportData): Promise<void> {
       alternateRowStyles: { fillColor: COLOR.rowAlt },
       didDrawPage: () => drawPageFrame(),
     });
-
     return (pdf as any).lastAutoTable.finalY + 20;
   };
 
-  // ── Diagram block ─────────────────────────────────────
-  const drawDiagram = (mermaid: string, y: number): number => {
-    y = drawSectionHeading("System Diagram (Mermaid)", y);
+  // ── Stakeholders table ─────────────────────────────────
+  const drawStakeholdersTable = (stakeholders: any[], y: number): number => {
+    y = ensureSpace(80, y);
+    autoTable(pdf, {
+      startY: y,
+      head: [["Name", "Role", "Pain Points", "Responsibilities", "Impact"]],
+      body: stakeholders.map((s: any) => {
+        const painPoints: string[] = Array.isArray(s["pain points"])
+          ? s["pain points"]
+          : Array.isArray(s.painPoints)
+            ? s.painPoints
+            : [String(s["pain points"] ?? "")];
+        return [
+          s.name ?? "",
+          s.role ?? "",
+          painPoints.map((p: string) => `• ${p.trim()}`).join("\n"),
+          s.responsibilities ?? "",
+          s.impact ?? "",
+        ];
+      }),
+      theme: "grid",
+      margin: { left: MARGIN.left, right: MARGIN.right },
+      tableWidth: CONTENT_W,
+      columnStyles: {
+        0: { cellWidth: 80 }, // Name
+        1: { cellWidth: 80 }, // Role
+        2: { cellWidth: 110 }, // Pain Points
+        3: { cellWidth: 110 }, // Responsibilities
+        4: { cellWidth: "auto" }, // Impact
+      },
+      styles: {
+        font: "helvetica",
+        fontSize: 8.5,
+        cellPadding: { top: 5, bottom: 5, left: 6, right: 6 },
+        textColor: COLOR.body,
+        lineColor: COLOR.border,
+        lineWidth: 0.4,
+        overflow: "linebreak",
+        valign: "top",
+      },
+      headStyles: {
+        fillColor: COLOR.headerBg,
+        textColor: COLOR.white,
+        fontStyle: "bold",
+        fontSize: 9,
+        halign: "left",
+      },
+      alternateRowStyles: { fillColor: COLOR.rowAlt },
+      didDrawPage: () => drawPageFrame(),
+    });
+    return (pdf as any).lastAutoTable.finalY + 20;
+  };
 
-    pdf.setFillColor(248, 250, 252); // slate-50
-    pdf.setDrawColor(...COLOR.border);
-    pdf.setLineWidth(0.5);
-    pdf.roundedRect(MARGIN.left, y, CONTENT_W, 20, 2, 2, "FD");
+  // ── Action plan table ──────────────────────────────────
+  const drawActionPlanTable = (actionPlan: any[], y: number): number => {
+    y = ensureSpace(80, y);
+    autoTable(pdf, {
+      startY: y,
+      head: [["#", "Title", "Owner", "Timeline", "Success Metrics", "Risks"]],
+      body: actionPlan.map((step: any) => [
+        String(step.step ?? ""),
+        step.title ?? "",
+        step.owner ?? "",
+        step.timeline ?? "",
+        step["success metrics"] ?? step.successMetrics ?? "",
+        step.risks ?? "",
+      ]),
+      theme: "grid",
+      margin: { left: MARGIN.left, right: MARGIN.right },
+      tableWidth: CONTENT_W,
+      columnStyles: {
+        0: { cellWidth: 20 }, // #
+        1: { cellWidth: 95 }, // Title
+        2: { cellWidth: 75 }, // Owner
+        3: { cellWidth: 65 }, // Timeline
+        4: { cellWidth: 120 }, // Success Metrics
+        5: { cellWidth: "auto" }, // Risks
+      },
+      styles: {
+        font: "helvetica",
+        fontSize: 8.5,
+        cellPadding: { top: 5, bottom: 5, left: 6, right: 6 },
+        textColor: COLOR.body,
+        lineColor: COLOR.border,
+        lineWidth: 0.4,
+        overflow: "linebreak",
+        valign: "top",
+      },
+      headStyles: {
+        fillColor: COLOR.headerBg,
+        textColor: COLOR.white,
+        fontStyle: "bold",
+        fontSize: 9,
+        halign: "left",
+      },
+      alternateRowStyles: { fillColor: COLOR.rowAlt },
+      // Include description as an expandable sub-row
+      didParseCell: (hookData: any) => {
+        if (hookData.section === "body" && hookData.column.index === 1) {
+          const step = actionPlan[hookData.row.index];
+          if (step?.description) {
+            hookData.cell.text = [
+              hookData.cell.text[0],
+              `↳ ${step.description}`,
+            ];
+          }
+        }
+      },
+      didDrawPage: () => drawPageFrame(),
+    });
+    return (pdf as any).lastAutoTable.finalY + 20;
+  };
 
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(8.5);
-    pdf.setTextColor(...COLOR.muted);
-    pdf.text("MERMAID FLOWCHART SYNTAX", MARGIN.left + 8, y + 13);
-    y += 26;
+  // ── Diagram ────────────────────────────────────────────
+  const drawDiagram = async (
+    mermaidSyntax: string,
+    y: number,
+  ): Promise<number> => {
+    y = drawSectionHeading("System Diagram", y);
 
-    const lines = mermaid.split("\n");
-    pdf.setFont("courier", "normal");
-    pdf.setFontSize(8.5);
-    pdf.setTextColor(30, 41, 59); // slate-800
+    try {
+      const { buffer, width, height } =
+        await mermaidToImageBuffer(mermaidSyntax);
 
-    for (const line of lines) {
-      const wrapped = pdf.splitTextToSize(line || " ", CONTENT_W - 16);
-      y = ensureSpace(wrapped.length * 13 + 2, y);
-      pdf.text(wrapped, MARGIN.left + 8, y);
-      y += wrapped.length * 13 + 2;
+      const scale = Math.min(1, CONTENT_W / width);
+      const finalW = Math.round(width * scale);
+      const finalH = Math.round(height * scale);
+
+      y = ensureSpace(finalH + 20, y);
+
+      // ArrayBuffer → base64
+      const uint8 = new Uint8Array(buffer);
+      const binary = Array.from(uint8)
+        .map((b) => String.fromCharCode(b))
+        .join("");
+      const dataUrl = `data:image/png;base64,${btoa(binary)}`;
+
+      pdf.addImage(dataUrl, "PNG", MARGIN.left, y, finalW, finalH);
+      y += finalH + 16;
+    } catch (err) {
+      console.warn("PDF diagram image failed, falling back to syntax:", err);
+
+      pdf.setFillColor(248, 250, 252);
+      pdf.setDrawColor(...COLOR.border);
+      pdf.roundedRect(MARGIN.left, y, CONTENT_W, 20, 2, 2, "FD");
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(8.5);
+      pdf.setTextColor(...COLOR.muted);
+      pdf.text(
+        "MERMAID SYNTAX — render at mermaid.live",
+        MARGIN.left + 8,
+        y + 13,
+      );
+      y += 26;
+
+      pdf.setFont("courier", "normal");
+      pdf.setFontSize(8.5);
+      pdf.setTextColor(30, 41, 59);
+      for (const line of mermaidSyntax.split("\n")) {
+        const wrapped = pdf.splitTextToSize(line || " ", CONTENT_W - 16);
+        y = ensureSpace(wrapped.length * 13 + 2, y);
+        pdf.text(wrapped, MARGIN.left + 8, y);
+        y += wrapped.length * 13 + 2;
+      }
     }
 
-    // Bottom border
-    pdf.setDrawColor(...COLOR.border);
-    pdf.line(MARGIN.left, y + 6, PAGE_W - MARGIN.right, y + 6);
     return y + 18;
   };
 
-  // ── BUILD THE PDF ─────────────────────────────────────
-  drawCover();
+  // call site — already async:
 
+  // ── COVER PAGE ─────────────────────────────────────────
+  pdf.setFillColor(...COLOR.primary);
+  pdf.rect(0, 0, PAGE_W, PAGE_H, "F");
+  pdf.setFillColor(...COLOR.accent);
+  pdf.rect(0, PAGE_H * 0.55, PAGE_W, 8, "F");
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(38);
+  pdf.setTextColor(...COLOR.white);
+  pdf.text("AI PLANNING", PAGE_W / 2, PAGE_H * 0.38, { align: "center" });
+  pdf.text("REPORT", PAGE_W / 2, PAGE_H * 0.38 + 46, { align: "center" });
+  pdf.setFont("helvetica", "normal");
+  pdf.setFontSize(12);
+  pdf.setTextColor(199, 210, 254);
+  pdf.text("Interview Assignment Analysis", PAGE_W / 2, PAGE_H * 0.38 + 82, {
+    align: "center",
+  });
+  pdf.setFontSize(8);
+  pdf.setTextColor(165, 180, 252);
+  pdf.text("CONFIDENTIAL", PAGE_W / 2, PAGE_H - 40, { align: "center" });
+  pageNum++;
+
+  // ── PAGE 1: Problem Breakdown ──────────────────────────
   addPage();
   let y = MARGIN.top;
-
-  // Problem Breakdown
   y = drawSectionHeading("Problem Breakdown", y);
   y = drawBulletLines(normaliseSectionToLines(data.problemBreakdown), y);
-  y += 12;
 
-  // Stakeholders
+  // ── PAGE 2: Stakeholders ───────────────────────────────
+  addPage();
+  y = MARGIN.top;
   y = drawSectionHeading("Stakeholders", y);
-  y = drawBulletLines(normaliseSectionToLines(data.stakeholders), y);
-  y += 12;
+  y += 8;
+  if (Array.isArray(data.stakeholders) && data.stakeholders.length > 0) {
+    y = drawStakeholdersTable(data.stakeholders, y);
+  } else {
+    y = drawBulletLines(normaliseSectionToLines(data.stakeholders), y);
+  }
 
-  // Solution Approach
+  // ── PAGE 3: Solution Approach ──────────────────────────
+  addPage();
+  y = MARGIN.top;
   y = drawSectionHeading("Solution Approach", y);
   y = drawBulletLines(normaliseSectionToLines(data.solutionApproach), y);
-  y += 12;
 
-  // Action Plan
+  // ── PAGE 4: Action Plan ────────────────────────────────
+  addPage();
+  y = MARGIN.top;
   y = drawSectionHeading("Action Plan", y);
-  y = drawBulletLines(normaliseSectionToLines(data.actionPlan), y);
+  y += 8;
+  if (Array.isArray(data.actionPlan) && data.actionPlan.length > 0) {
+    y = drawActionPlanTable(data.actionPlan, y);
+  } else {
+    y = drawBulletLines(normaliseSectionToLines(data.actionPlan), y);
+  }
 
-  // Tables
+  // ── PAGE 5: Data Tables ────────────────────────────────
   if (data.tables?.length) {
     addPage();
     y = MARGIN.top;
     y = drawSectionHeading("Data Tables", y);
     y += 6;
-    for (const table of data.tables) {
-      y = drawTable(table, y);
-    }
+    for (const table of data.tables) y = drawTable(table, y);
   }
 
-  // Diagram
+  // ── PAGE 6: Diagram ────────────────────────────────────
   if (data.diagram) {
     addPage();
     y = MARGIN.top;
-    y = drawDiagram(data.diagram, y);
+    y = await drawDiagram(data.diagram, y);
   }
 
   pdf.save("AI_Plan_Report.pdf");
 }
 
 // ─────────────────────────────────────────────────────────
-// DOCX Export  (docx v8)
+// DOCX Export
 // ─────────────────────────────────────────────────────────
-
 export async function exportDOCX(data: ReportData): Promise<void> {
+  if (typeof window === "undefined") return; // SSR guard
+
+  const [docxLib, { saveAs }] = await Promise.all([
+    import("docx"),
+    import("file-saver"),
+  ]);
+
   const {
     Document,
     Packer,
@@ -389,39 +469,22 @@ export async function exportDOCX(data: ReportData): Promise<void> {
     Footer,
     PageBreak,
     VerticalAlign,
-  } = await import("docx");
-  const { saveAs } = await import("file-saver");
+  } = docxLib;
 
-  // ── Palette (hex, no #) ────────────────────────────────
   const C = {
-    primary: "1E40AF", // indigo-700
-    accent: "DC2626", // red-600
-    heading: "111827", // gray-900
-    body: "374151", // gray-700
-    muted: "6B7280", // gray-500
+    primary: "1E40AF",
+    accent: "DC2626",
+    heading: "111827",
+    body: "374151",
+    muted: "6B7280",
     white: "FFFFFF",
-    rowAlt: "F9FAFB", // gray-50
+    rowAlt: "F9FAFB",
     headerBg: "1E40AF",
-    border: "D1D5DB", // gray-300
+    border: "D1D5DB",
   };
 
-  // ── DXA helpers ────────────────────────────────────────
-  // US Letter with 1" margins: 12240 - 1440 - 1440 = 9360 DXA content width
   const CONTENT_DXA = 9360;
 
-  const cellBorder = (color: string) => ({
-    style: BorderStyle.SINGLE,
-    size: 4,
-    color,
-  });
-  const allBorders = (color: string) => ({
-    top: cellBorder(color),
-    bottom: cellBorder(color),
-    left: cellBorder(color),
-    right: cellBorder(color),
-  });
-
-  // ── Numbering config ────────────────────────────────────
   const numberingConfig = [
     {
       reference: "bullets",
@@ -449,7 +512,18 @@ export async function exportDOCX(data: ReportData): Promise<void> {
     },
   ];
 
-  // ── Reusable paragraph factories ───────────────────────
+  const cellBorder = (color: string) => ({
+    style: BorderStyle.SINGLE,
+    size: 4,
+    color,
+  });
+  const allBorders = (color: string) => ({
+    top: cellBorder(color),
+    bottom: cellBorder(color),
+    left: cellBorder(color),
+    right: cellBorder(color),
+  });
+
   const h1 = (text: string) =>
     new Paragraph({
       heading: HeadingLevel.HEADING_1,
@@ -468,21 +542,6 @@ export async function exportDOCX(data: ReportData): Promise<void> {
           bold: true,
           color: C.primary,
           size: 32,
-          font: "Calibri",
-        }),
-      ],
-    });
-
-  const h2 = (text: string) =>
-    new Paragraph({
-      heading: HeadingLevel.HEADING_2,
-      spacing: { before: 280, after: 120 },
-      children: [
-        new TextRun({
-          text,
-          bold: true,
-          color: C.heading,
-          size: 26,
           font: "Calibri",
         }),
       ],
@@ -521,31 +580,142 @@ export async function exportDOCX(data: ReportData): Promise<void> {
 
   const pageBreak = () => new Paragraph({ children: [new PageBreak()] });
 
-  // ── Table builder ──────────────────────────────────────
   const buildTable = (table: ReportTable) => {
     const colCount = table.headers.length;
     const colWidth = Math.floor(CONTENT_DXA / colCount);
-    const colWidths = Array(colCount).fill(colWidth);
+    return new Table({
+      width: { size: CONTENT_DXA, type: WidthType.DXA },
+      columnWidths: Array(colCount).fill(colWidth),
+      rows: [
+        new TableRow({
+          tableHeader: true,
+          children: table.headers.map(
+            (h) =>
+              new TableCell({
+                borders: allBorders(C.primary),
+                width: { size: colWidth, type: WidthType.DXA },
+                shading: { fill: C.headerBg, type: ShadingType.CLEAR },
+                margins: { top: 80, bottom: 80, left: 120, right: 120 },
+                verticalAlign: VerticalAlign.CENTER,
+                children: [
+                  new Paragraph({
+                    children: [
+                      new TextRun({
+                        text: h,
+                        bold: true,
+                        color: C.white,
+                        size: 19,
+                        font: "Calibri",
+                      }),
+                    ],
+                  }),
+                ],
+              }),
+          ),
+        }),
+        ...table.rows.map(
+          (row, rowIdx) =>
+            new TableRow({
+              children: row.map(
+                (cell) =>
+                  new TableCell({
+                    borders: allBorders(C.border),
+                    width: { size: colWidth, type: WidthType.DXA },
+                    shading: {
+                      fill: rowIdx % 2 === 1 ? C.rowAlt : C.white,
+                      type: ShadingType.CLEAR,
+                    },
+                    margins: { top: 70, bottom: 70, left: 120, right: 120 },
+                    children: [
+                      new Paragraph({
+                        children: [
+                          new TextRun({
+                            text: String(cell ?? ""),
+                            size: 18,
+                            color: C.body,
+                            font: "Calibri",
+                          }),
+                        ],
+                      }),
+                    ],
+                  }),
+              ),
+            }),
+        ),
+      ],
+    });
+  };
+
+  const buildDiagramSection = async (mermaidSyntax: string) => {
+    const { ImageRun } = docxLib;
+
+    try {
+      const { buffer, width, height } =
+        await mermaidToImageBuffer(mermaidSyntax);
+
+      const maxW = 624;
+      const scale = Math.min(1, maxW / width);
+      const finalWidth = Math.round(width * scale);
+      const finalHeight = Math.round(height * scale);
+
+      return [
+        h1("System Diagram"),
+        new Paragraph({
+          spacing: { before: 160, after: 200 },
+          alignment: AlignmentType.CENTER,
+          children: [
+            new ImageRun({
+              data: buffer,
+              transformation: { width: finalWidth, height: finalHeight },
+              type: "png",
+            }),
+          ],
+        }),
+      ];
+    } catch (err) {
+      console.error("Diagram export failed:", err);
+      // return syntaxFallback(mermaidSyntax);
+    }
+  };
+
+  const problemLines = normaliseSectionToLines(data.problemBreakdown);
+  const stakeholderLines = normaliseSectionToLines(data.stakeholders);
+  const solutionLines = normaliseSectionToLines(data.solutionApproach);
+  const actionLines = normaliseSectionToLines(data.actionPlan);
+
+  // utils/exportUtils.ts — add these two builders alongside buildTable()
+
+  const buildActionPlanTable = (actionPlan: any[]) => {
+    const headers = [
+      "#",
+      "Title",
+      "Description",
+      "Owner",
+      "Timeline",
+      "Dependencies",
+      "Success Metrics",
+      "Risks",
+    ];
+    const colWidths = [400, 900, 2200, 800, 700, 900, 1200, 1260]; // must sum to 9360
 
     const headerRow = new TableRow({
       tableHeader: true,
-      children: table.headers.map(
-        (h) =>
+      children: headers.map(
+        (h, i) =>
           new TableCell({
             borders: allBorders(C.primary),
-            width: { size: colWidth, type: WidthType.DXA },
+            width: { size: colWidths[i], type: WidthType.DXA },
             shading: { fill: C.headerBg, type: ShadingType.CLEAR },
-            margins: { top: 80, bottom: 80, left: 120, right: 120 },
+            margins: { top: 80, bottom: 80, left: 100, right: 100 },
             verticalAlign: VerticalAlign.CENTER,
             children: [
               new Paragraph({
-                alignment: AlignmentType.LEFT,
                 children: [
                   new TextRun({
                     text: h,
                     bold: true,
                     color: C.white,
-                    size: 19,
+                    size: 16,
                     font: "Calibri",
                   }),
                 ],
@@ -555,35 +725,45 @@ export async function exportDOCX(data: ReportData): Promise<void> {
       ),
     });
 
-    const dataRows = table.rows.map(
-      (row, rowIdx) =>
-        new TableRow({
-          children: row.map(
-            (cell) =>
-              new TableCell({
-                borders: allBorders(C.border),
-                width: { size: colWidth, type: WidthType.DXA },
-                shading: {
-                  fill: rowIdx % 2 === 1 ? C.rowAlt : C.white,
-                  type: ShadingType.CLEAR,
-                },
-                margins: { top: 70, bottom: 70, left: 120, right: 120 },
-                children: [
-                  new Paragraph({
-                    children: [
-                      new TextRun({
-                        text: String(cell ?? ""),
-                        size: 18,
-                        color: C.body,
-                        font: "Calibri",
-                      }),
-                    ],
-                  }),
-                ],
-              }),
-          ),
-        }),
-    );
+    const dataRows = actionPlan.map((step: any, rowIdx: number) => {
+      const cells = [
+        String(step.step ?? rowIdx + 1),
+        step.title ?? "",
+        step.description ?? "",
+        step.owner ?? "",
+        step.timeline ?? "",
+        step.dependencies ?? "",
+        step["success metrics"] ?? step.successMetrics ?? "",
+        step.risks ?? "",
+      ];
+
+      return new TableRow({
+        children: cells.map(
+          (cell, i) =>
+            new TableCell({
+              borders: allBorders(C.border),
+              width: { size: colWidths[i], type: WidthType.DXA },
+              shading: {
+                fill: rowIdx % 2 === 1 ? C.rowAlt : C.white,
+                type: ShadingType.CLEAR,
+              },
+              margins: { top: 70, bottom: 70, left: 100, right: 100 },
+              children: [
+                new Paragraph({
+                  children: [
+                    new TextRun({
+                      text: String(cell ?? ""),
+                      size: 17,
+                      color: C.body,
+                      font: "Calibri",
+                    }),
+                  ],
+                }),
+              ],
+            }),
+        ),
+      });
+    });
 
     return new Table({
       width: { size: CONTENT_DXA, type: WidthType.DXA },
@@ -592,236 +772,192 @@ export async function exportDOCX(data: ReportData): Promise<void> {
     });
   };
 
-  // ── Diagram block ──────────────────────────────────────
-  const buildDiagramSection = (mermaid: string) => {
-    const lines = mermaid.split("\n");
-    return [
-      h1("System Diagram (Mermaid)"),
-      new Paragraph({
-        spacing: { after: 80 },
-        children: [
-          new TextRun({
-            text: "The flowchart below is represented in Mermaid syntax. Paste it at https://mermaid.live to render interactively.",
-            size: 18,
-            italics: true,
-            color: C.muted,
-            font: "Calibri",
-          }),
-        ],
-      }),
-      ...lines.map(
-        (line) =>
-          new Paragraph({
-            spacing: { after: 0 },
-            shading: { fill: "F8FAFC", type: ShadingType.CLEAR },
-            border: {
-              left: {
-                style: BorderStyle.SINGLE,
-                size: 12,
-                color: C.primary,
-                space: 8,
-              },
-            },
+  const buildStakeholdersTable = (stakeholders: any[]) => {
+    const headers = [
+      "Name",
+      "Role",
+      "Pain Points",
+      "Responsibilities",
+      "Impact",
+    ];
+    const colWidths = [1300, 1300, 2200, 2200, 2360]; // must sum to 9360
+
+    const headerRow = new TableRow({
+      tableHeader: true,
+      children: headers.map(
+        (h, i) =>
+          new TableCell({
+            borders: allBorders(C.primary),
+            width: { size: colWidths[i], type: WidthType.DXA },
+            shading: { fill: C.headerBg, type: ShadingType.CLEAR },
+            margins: { top: 80, bottom: 80, left: 100, right: 100 },
+            verticalAlign: VerticalAlign.CENTER,
             children: [
-              new TextRun({
-                text: line || " ",
-                font: "Courier New",
-                size: 17,
-                color: "1E293B",
+              new Paragraph({
+                children: [
+                  new TextRun({
+                    text: h,
+                    bold: true,
+                    color: C.white,
+                    size: 16,
+                    font: "Calibri",
+                  }),
+                ],
               }),
             ],
           }),
       ),
-    ];
+    });
+
+    const dataRows = stakeholders.map((item: any, rowIdx: number) => {
+      // pain points is an array — join as bullet lines
+      const painPoints = Array.isArray(item["pain points"])
+        ? item["pain points"]
+        : Array.isArray(item.painPoints)
+          ? item.painPoints
+          : [String(item["pain points"] ?? "")];
+
+      const cells = [
+        item.name ?? "",
+        item.role ?? "",
+        null, // pain points handled separately below (multi-paragraph)
+        item.responsibilities ?? "",
+        item.impact ?? "",
+      ];
+
+      return new TableRow({
+        children: cells.map((cell, i) => {
+          // Pain points column — render each as its own paragraph
+          if (i === 2) {
+            return new TableCell({
+              borders: allBorders(C.border),
+              width: { size: colWidths[i], type: WidthType.DXA },
+              shading: {
+                fill: rowIdx % 2 === 1 ? C.rowAlt : C.white,
+                type: ShadingType.CLEAR,
+              },
+              margins: { top: 70, bottom: 70, left: 100, right: 100 },
+              children: painPoints.map(
+                (p: string) =>
+                  new Paragraph({
+                    numbering: { reference: "bullets", level: 0 },
+                    spacing: { after: 40 },
+                    children: [
+                      new TextRun({
+                        text: p.trim(),
+                        size: 17,
+                        color: C.body,
+                        font: "Calibri",
+                      }),
+                    ],
+                  }),
+              ),
+            });
+          }
+
+          return new TableCell({
+            borders: allBorders(C.border),
+            width: { size: colWidths[i], type: WidthType.DXA },
+            shading: {
+              fill: rowIdx % 2 === 1 ? C.rowAlt : C.white,
+              type: ShadingType.CLEAR,
+            },
+            margins: { top: 70, bottom: 70, left: 100, right: 100 },
+            children: [
+              new Paragraph({
+                children: [
+                  new TextRun({
+                    text: String(cell ?? ""),
+                    size: 17,
+                    color: C.body,
+                    font: "Calibri",
+                  }),
+                ],
+              }),
+            ],
+          });
+        }),
+      });
+    });
+
+    return new Table({
+      width: { size: CONTENT_DXA, type: WidthType.DXA },
+      columnWidths: colWidths,
+      rows: [headerRow, ...dataRows],
+    });
   };
+  // Replace the old bodyChildren assembly with this:
 
-  // ── Cover page content ────────────────────────────────
-  const coverChildren = [
-    spacer(2400),
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { after: 80 },
-      children: [
-        new TextRun({
-          text: "AI PLANNING REPORT",
-          bold: true,
-          size: 72,
-          color: C.primary,
-          font: "Calibri",
-        }),
-      ],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { after: 240 },
-      children: [
-        new TextRun({
-          text: "Interview Assignment Analysis",
-          size: 28,
-          color: C.muted,
-          font: "Calibri",
-        }),
-      ],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      border: {
-        top: { style: BorderStyle.SINGLE, size: 8, color: C.accent, space: 8 },
-      },
-      spacing: { before: 160, after: 160 },
-      children: [
-        new TextRun({
-          text: `Generated on ${new Date().toLocaleDateString("en-US", {
-            weekday: "long",
-            year: "numeric",
-            month: "long",
-            day: "numeric",
-          })}`,
-          size: 20,
-          color: C.muted,
-          font: "Calibri",
-        }),
-      ],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      children: [
-        new TextRun({
-          text: "CONFIDENTIAL",
-          bold: true,
-          size: 18,
-          color: C.accent,
-          font: "Calibri",
-          allCaps: true,
-        }),
-      ],
-    }),
-    pageBreak(),
-  ];
-
-  // ── Sections ───────────────────────────────────────────
-  const problemLines = normaliseSectionToLines(data.problemBreakdown);
-  const stakeholderLines = normaliseSectionToLines(data.stakeholders);
-  const solutionLines = normaliseSectionToLines(data.solutionApproach);
-  const actionLines = normaliseSectionToLines(data.actionPlan);
-
-  const bodyChildren = [
-    // Problem Breakdown
+  const bodyChildren: any[] = [
+    // ── Problem Breakdown (paragraphs, no table needed) ──
     h1("Problem Breakdown"),
-    ...problemLines.map(bulletPara),
+    ...normaliseSectionToLines(data.problemBreakdown).map(bulletPara),
     spacer(),
 
-    // Stakeholders
+    // ── Stakeholders — structured table ──────────────────
     h1("Stakeholders"),
-    ...stakeholderLines.map(bulletPara),
-    spacer(),
+    spacer(80),
+    Array.isArray(data.stakeholders) && data.stakeholders.length > 0
+      ? buildStakeholdersTable(data.stakeholders as any[])
+      : new Paragraph({
+          children: [
+            new TextRun({
+              text: "No stakeholder data available.",
+              color: C.muted,
+            }),
+          ],
+        }),
+    spacer(240),
 
-    // Solution Approach
+    // ── Solution Approach (paragraphs) ───────────────────
+    pageBreak(),
     h1("Solution Approach"),
-    ...solutionLines.map(bulletPara),
+    ...normaliseSectionToLines(data.solutionApproach).map(bulletPara),
     spacer(),
 
-    // Action Plan
+    // ── Action Plan — structured table ───────────────────
+    pageBreak(),
     h1("Action Plan"),
-    ...actionLines.map(numberedPara),
-    spacer(),
+    spacer(80),
+    Array.isArray(data.actionPlan) && data.actionPlan.length > 0
+      ? buildActionPlanTable(data.actionPlan as any[])
+      : new Paragraph({
+          children: [
+            new TextRun({
+              text: "No action plan data available.",
+              color: C.muted,
+            }),
+          ],
+        }),
+    spacer(240),
   ];
 
-  // Tables
   if (data.tables?.length) {
     bodyChildren.push(pageBreak(), h1("Data Tables"));
     for (const table of data.tables) {
-      bodyChildren.push(h2(table.title));
-      bodyChildren.push(buildTable(table));
-      bodyChildren.push(spacer(240));
+      bodyChildren.push(
+        new Paragraph({
+          spacing: { before: 200, after: 100 },
+          children: [
+            new TextRun({
+              text: table.title,
+              bold: true,
+              size: 22,
+              font: "Calibri",
+            }),
+          ],
+        }),
+        buildTable(table),
+        spacer(240),
+      );
     }
   }
 
-  // Diagram
   if (data.diagram) {
-    bodyChildren.push(pageBreak(), ...buildDiagramSection(data.diagram));
+    const diagramNodes = await buildDiagramSection(data.diagram);
+    bodyChildren.push(pageBreak(), ...diagramNodes);
   }
 
-  // ── Header / Footer ────────────────────────────────────
-  const docHeader = {
-    default: new Header({
-      children: [
-        new Paragraph({
-          border: {
-            bottom: {
-              style: BorderStyle.SINGLE,
-              size: 6,
-              color: C.primary,
-              space: 4,
-            },
-          },
-          spacing: { after: 80 },
-          children: [
-            new TextRun({
-              text: "AI PLANNING REPORT",
-              bold: true,
-              color: C.primary,
-              size: 17,
-              font: "Calibri",
-            }),
-            new TextRun({
-              text: "  |  CONFIDENTIAL",
-              color: C.muted,
-              size: 17,
-              font: "Calibri",
-            }),
-          ],
-        }),
-      ],
-    }),
-  };
-
-  const docFooter = {
-    default: new Footer({
-      children: [
-        new Paragraph({
-          border: {
-            top: {
-              style: BorderStyle.SINGLE,
-              size: 4,
-              color: C.border,
-              space: 4,
-            },
-          },
-          spacing: { before: 80 },
-          alignment: AlignmentType.RIGHT,
-          children: [
-            new TextRun({
-              text: "Page ",
-              size: 16,
-              color: C.muted,
-              font: "Calibri",
-            }),
-            new TextRun({
-              children: [PageNumber.CURRENT],
-              size: 16,
-              color: C.muted,
-              font: "Calibri",
-            }),
-            new TextRun({
-              text: " of ",
-              size: 16,
-              color: C.muted,
-              font: "Calibri",
-            }),
-            new TextRun({
-              children: [PageNumber.TOTAL_PAGES],
-              size: 16,
-              color: C.muted,
-              font: "Calibri",
-            }),
-          ],
-        }),
-      ],
-    }),
-  };
-
-  // ── Assemble document ──────────────────────────────────
   const doc = new Document({
     numbering: { config: numberingConfig },
     styles: {
@@ -838,19 +974,10 @@ export async function exportDOCX(data: ReportData): Promise<void> {
           run: { size: 32, bold: true, font: "Calibri", color: C.primary },
           paragraph: { spacing: { before: 400, after: 160 }, outlineLevel: 0 },
         },
-        {
-          id: "Heading2",
-          name: "Heading 2",
-          basedOn: "Normal",
-          next: "Normal",
-          quickFormat: true,
-          run: { size: 26, bold: true, font: "Calibri", color: C.heading },
-          paragraph: { spacing: { before: 280, after: 120 }, outlineLevel: 1 },
-        },
       ],
     },
     sections: [
-      // Cover — no header/footer
+      // Cover
       {
         properties: {
           page: {
@@ -858,12 +985,134 @@ export async function exportDOCX(data: ReportData): Promise<void> {
             margin: { top: 1440, right: 1440, bottom: 1440, left: 1440 },
           },
         },
-        children: coverChildren,
+        children: [
+          spacer(2400),
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { after: 80 },
+            children: [
+              new TextRun({
+                text: "AI PLANNING REPORT",
+                bold: true,
+                size: 72,
+                color: C.primary,
+                font: "Calibri",
+              }),
+            ],
+          }),
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { after: 240 },
+            children: [
+              new TextRun({
+                text: "Interview Assignment Analysis",
+                size: 28,
+                color: C.muted,
+                font: "Calibri",
+              }),
+            ],
+          }),
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            border: {
+              top: {
+                style: BorderStyle.SINGLE,
+                size: 8,
+                color: C.accent,
+                space: 8,
+              },
+            },
+            spacing: { before: 160, after: 160 },
+            children: [
+              new TextRun({
+                text: `Generated on ${new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}`,
+                size: 20,
+                color: C.muted,
+                font: "Calibri",
+              }),
+            ],
+          }),
+          pageBreak(),
+        ],
       },
-      // Body — header + footer
+      // Body
       {
-        headers: docHeader,
-        footers: docFooter,
+        headers: {
+          default: new Header({
+            children: [
+              new Paragraph({
+                border: {
+                  bottom: {
+                    style: BorderStyle.SINGLE,
+                    size: 6,
+                    color: C.primary,
+                    space: 4,
+                  },
+                },
+                spacing: { after: 80 },
+                children: [
+                  new TextRun({
+                    text: "AI PLANNING REPORT",
+                    bold: true,
+                    color: C.primary,
+                    size: 17,
+                    font: "Calibri",
+                  }),
+                  new TextRun({
+                    text: "  |  CONFIDENTIAL",
+                    color: C.muted,
+                    size: 17,
+                    font: "Calibri",
+                  }),
+                ],
+              }),
+            ],
+          }),
+        },
+        footers: {
+          default: new Footer({
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.RIGHT,
+                border: {
+                  top: {
+                    style: BorderStyle.SINGLE,
+                    size: 4,
+                    color: C.border,
+                    space: 4,
+                  },
+                },
+                spacing: { before: 80 },
+                children: [
+                  new TextRun({
+                    text: "Page ",
+                    size: 16,
+                    color: C.muted,
+                    font: "Calibri",
+                  }),
+                  new TextRun({
+                    children: [PageNumber.CURRENT],
+                    size: 16,
+                    color: C.muted,
+                    font: "Calibri",
+                  }),
+                  new TextRun({
+                    text: " of ",
+                    size: 16,
+                    color: C.muted,
+                    font: "Calibri",
+                  }),
+                  new TextRun({
+                    children: [PageNumber.TOTAL_PAGES],
+                    size: 16,
+                    color: C.muted,
+                    font: "Calibri",
+                  }),
+                ],
+              }),
+            ],
+          }),
+        },
         properties: {
           page: {
             size: { width: 12240, height: 15840 },
