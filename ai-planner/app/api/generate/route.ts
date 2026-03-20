@@ -1,16 +1,13 @@
-import OpenAI from "openai";
-
-const client = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
+import { executionAgent } from "@//lib/agents/excecution.agent";
+import { insightAgent } from "@//lib/agents/insight.agent";
+import { plannerAgent } from "@//lib/agents/planner.agent";
 
 export async function POST(req: Request) {
   const { problem } = await req.json();
 
-  const response = await client.chat.completions.create({
-    model: "gpt-4o-mini",
-    messages: [{ role: "user", content: problem }],
-  });
+  const plan = await plannerAgent(problem);
+  const insight = await insightAgent(plan);
+  const finalOutput = await executionAgent(insight);
 
-  return Response.json(response.choices[0].message.content);
+  return Response.json(finalOutput);
 }

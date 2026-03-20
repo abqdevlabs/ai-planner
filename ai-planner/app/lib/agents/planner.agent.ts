@@ -1,11 +1,19 @@
-import openai from "openai";
+import { model } from "../gemini";
 
-export async function plannerAgent(input: string) {
-  return await openai.Chat.Completions.caller({
-    model: "gpt-4o-mini",
-    messages: [
-      { role: "system", content: "Break problem into components" },
-      { role: "user", content: input },
+export async function plannerAgent(problem: string) {
+  const prompt = `
+  Break this problem into clear components:
+  ${problem}
+  `;
+
+  const result = await model.generateContent({
+    contents: [
+      {
+        role: "user",
+        parts: [{ text: prompt }],
+      },
     ],
   });
+
+  return result.response.text();
 }
