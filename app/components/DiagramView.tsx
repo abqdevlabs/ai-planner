@@ -20,7 +20,7 @@ export default function DiagramView({ chart }: any) {
   }, [chart]);
 
   return (
-    <div className="bg-white p-6 rounded-xl shadow-md border mt-6">
+    <div className="bg-white p-6 rounded-xl shadow-md border mt-6 text-black">
       <h3 className="text-lg font-semibold mb-4">
         📊 System Architecture Diagram
       </h3>

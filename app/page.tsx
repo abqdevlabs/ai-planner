@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import InputBox from "./components/Ip";
 import ReportView from "./components/ReportView";
 import { motion } from "framer-motion";
@@ -13,22 +13,41 @@ export default function Home() {
 
   const handleGenerate = async (problem: string) => {
     setLoading(true);
-    try {
-      // const res = await fetch("/api/generate", {
-      //   method: "POST",
-      //   body: JSON.stringify({ problem }),
-      // });
 
-      const result = mock;
-      //  await res.json();
+    try {
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ problem }),
+      });
+
+      if (!res.ok) {
+        throw new Error("Request failed");
+      }
+
+      const result = await res.json(); // ✅ only once
+
       setData(result);
     } catch (err) {
       console.error(err);
       alert("Failed to generate plan. Please try again.");
     }
+
     setLoading(false);
   };
 
+  const scrollRef = useRef(0);
+
+  const updateData = (newData: any) => {
+    scrollRef.current = window.scrollY;
+    setData(newData);
+  };
+
+  useLayoutEffect(() => {
+    window.scrollTo(0, scrollRef.current);
+  }, [data]);
   return (
     <div className="min-h-screen py-24 px-4 sm:px-6 lg:px-8 bg-white selection:bg-black selection:text-white">
       <main className="max-w-3xl mx-auto w-full">
@@ -50,7 +69,7 @@ export default function Home() {
 
         <InputBox onGenerate={handleGenerate} loading={loading} />
 
-        {data && <ReportView data={data} setData={setData} />}
+        {data && <ReportView data={data} setData={updateData} />}
       </main>
     </div>
   );

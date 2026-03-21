@@ -4,13 +4,13 @@
 export default function TableView({ table }: any) {
   return (
     <div className="mt-4">
-      <h3 className="font-semibold mb-2">{table.title}</h3>
+      <h3 className="font-semibold mb-2 text-black">{table.title}</h3>
 
-      <table className="w-full border border-gray-300 rounded-lg overflow-hidden">
-        <thead className="bg-gray-100">
+      <table className="w-full border border-black-300 rounded-lg overflow-hidden text-black">
+        <thead className="bg-red-500 text-black-500">
           <tr>
             {table.headers.map((h: string, i: number) => (
-              <th key={i} className="p-2 border">
+              <th key={i} className="p-2 border text-black-500">
                 {h}
               </th>
             ))}
@@ -21,7 +21,7 @@ export default function TableView({ table }: any) {
           {table.rows.map((row: any[], i: number) => (
             <tr key={i}>
               {row.map((cell, j) => (
-                <td key={j} className="p-2 border">
+                <td key={j} className="p-2 border text-black-500">
                   {cell}
                 </td>
               ))}

@@ -17,10 +17,11 @@ export async function POST(req: Request) {
   `;
 
   const result = await model.generateContent(prompt);
+  console.log("EDIT RES:", result);
   const updated = result.response.text();
 
   try {
-    return Response.json({ updated: JSON.parse(updated).strategic_pillars });
+    return Response.json({ updated: JSON.parse(updated) });
   } catch {
     return Response.json({ updated });
   }

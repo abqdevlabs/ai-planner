@@ -38,11 +38,14 @@ export default function EditableSection({
   content: SectionContent;
   onUpdate: (updated: SectionContent) => void;
 }) {
+  const [history, setHistory] = useState<SectionContent[]>([content]);
+  const [currentIndex, setCurrentIndex] = useState(0);
   const [instruction, setInstruction] = useState("");
   const [loading, setLoading] = useState(false);
 
   const handleEdit = async () => {
     if (!instruction.trim()) return;
+
     setLoading(true);
     try {
       const res = await fetch("/api/edit", {
@@ -50,14 +53,39 @@ export default function EditableSection({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content, instruction }),
       });
+
       const data = await res.json();
-      onUpdate(data.updated);
+      const updated = data.updated;
+
+      // 🧠 Maintain only last 5 versions
+      const newHistory = [...history.slice(0, currentIndex + 1), updated].slice(
+        -5,
+      );
+
+      setHistory(newHistory);
+      setCurrentIndex(newHistory.length - 1);
+
+      onUpdate(updated);
       setInstruction("");
     } finally {
       setLoading(false);
     }
   };
+  const handleUndo = () => {
+    if (currentIndex === 0) return;
 
+    const newIndex = currentIndex - 1;
+    setCurrentIndex(newIndex);
+    onUpdate(history[newIndex]);
+  };
+
+  const handleRedo = () => {
+    if (currentIndex >= history.length - 1) return;
+
+    const newIndex = currentIndex + 1;
+    setCurrentIndex(newIndex);
+    onUpdate(history[newIndex]);
+  };
   // ── Type guards ────────────────────────────────────────
   const isActionPlan = (c: SectionContent): c is ActionStep[] =>
     Array.isArray(c) && typeof c[0] === "object" && "step" in c[0];
@@ -70,7 +98,7 @@ export default function EditableSection({
 
   return (
     <div className="bg-white p-6 rounded-xl shadow-md border">
-      <h2 className="text-xl font-semibold mb-4">{title}</h2>
+      <h2 className="text-xl font-semibold text-black mb-4">{title}</h2>
 
       <div className="space-y-4 text-gray-700">
         {/* ── ACTION PLAN ───────────────────────────────── */}
@@ -83,13 +111,13 @@ export default function EditableSection({
               >
                 <div className="flex justify-between items-center">
                   <h3 className="font-semibold text-lg">
-                    🚀 Step {step.step}: {step.title}
+                    Step {step.step}: {step.title}
                   </h3>
                   <span className="text-sm text-gray-500">{step.timeline}</span>
                 </div>
 
                 <p className="text-sm mt-1">
-                  👤 <span className="font-medium">{step.owner}</span>
+                  <span className="font-medium">{step.owner}</span>
                 </p>
 
                 <p className="mt-2 leading-relaxed">{step.description}</p>
@@ -174,7 +202,7 @@ export default function EditableSection({
       {/* ── EDIT BAR ──────────────────────────────────────── */}
       <div className="flex gap-2 mt-5">
         <input
-          className="border p-2 flex-1 rounded-md text-sm"
+          className="border p-2 flex-1 rounded-md text-sm text-black"
           placeholder="e.g. Make it more concise"
           value={instruction}
           onChange={(e) => setInstruction(e.target.value)}
@@ -187,6 +215,23 @@ export default function EditableSection({
         >
           {loading ? "Editing..." : "Edit"}
         </button>
+        <div className="flex gap-2 mt-3">
+          <button
+            onClick={handleUndo}
+            disabled={currentIndex === 0}
+            className="border p-2 flex-1 rounded-md text-sm text-black"
+          >
+            Undo
+          </button>
+
+          <button
+            onClick={handleRedo}
+            disabled={currentIndex >= history.length - 1}
+            className="border p-2 flex-1 rounded-md text-sm text-black"
+          >
+            Redo
+          </button>
+        </div>
       </div>
     </div>
   );
