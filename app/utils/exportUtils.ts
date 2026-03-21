@@ -954,7 +954,7 @@ export async function exportDOCX(data: ReportData): Promise<void> {
   }
 
   if (data.diagram) {
-    const diagramNodes = await buildDiagramSection(data.diagram);
+    const diagramNodes = (await buildDiagramSection(data.diagram)) ?? [];
     bodyChildren.push(pageBreak(), ...diagramNodes);
   }
 

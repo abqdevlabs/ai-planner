@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  turbopack: {}, // satisfies Next 16 — silences the error, no migration needed
+  turbopack: {},
 
   webpack: (config, { isServer }) => {
     if (isServer) {
@@ -14,7 +14,7 @@ const nextConfig: NextConfig = {
         "fflate",
       ];
     }
-    return config; // ← was missing, caused webpack to receive undefined
+    return config;
   },
 };
 
